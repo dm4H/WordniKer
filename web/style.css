@@ -1,0 +1,258 @@
+/* =====================================================================
+   WORDNIKER - STILE
+   1 Variabili  2 Base  3 Pulsanti  4 Sezioni  5 Zona superiore
+   6 Pannello Settings  7 Formati  8 Menu a tendina  9 Riquadri
+   Ogni sezione (riga) e' alta --sec-h: --sec-pad sopra + contenuto --btn-h + --sec-pad sotto.
+   ===================================================================== */
+
+/* ---------- 1. VARIABILI ---------- */
+@font-face { font-family: "LS"; src: url(fonts/LeagueSpartan-Variable.ttf) format("truetype"); font-weight: 100 900; }
+:root {
+  color-scheme: dark;
+  /* Colori */
+  --bg: #1d1d1d;        /* sfondo base di Premiere */
+  --surface: #2d2d2d;   /* pannello Settings */
+  --tint: #4f93f6;      --tint-h: #6ba6f8;
+  --white: #d0d0d0;     --white-h: #e8e8e8;   /* testo, icone, marchio e pulsanti attivi / loro hover */
+  --grey-1: #4d4d4d;    /* linee importanti (marchio, Settings), tracce degli slider, bordo dei menu al passaggio */
+  --grey-2: #383838;    /* linee minori, Delete Markers inattivo */
+  --muted: #707070;     /* testo secondario */
+  /* Sezioni */
+  --sec-h: 56px;                                   /* altezza di ogni riga */
+  --sec-pad: 12px;                                 /* spazio sopra e sotto il contenuto */
+  --btn-h: calc(var(--sec-h) - 2 * var(--sec-pad)); /* altezza del contenuto e di TUTTI i pulsanti (32px) */
+  --sec-pad-x: 10px;                               /* spazio laterale interno */
+  --inset: 17px;                                   /* distanza delle sezioni dai bordi */
+  --gap: 8px;                                      /* spazio tra pulsanti e tra etichetta e menu */
+  --line-w: 230px;                                 /* lunghezza delle linee minori e della traccia selezionata */
+  --label-min: 64px;                               /* larghezza minima delle etichette */
+  --act-w: calc(3 * var(--btn-h) + 2 * var(--gap)); /* Start e Tracklist = le tre icone: blocco quadrato */
+  --slide-extra: 8px;                              /* altezza in piu' delle righe con slider */
+  --dd-w: 180px;  --dd-min-w: 146px;  --dd-r: 4px;  /* menu a tendina */
+  --logo-scale: 0.65;                              /* marchio rispetto allo spazio che occupa (1 = tocca i bordi) */
+  /* Pannello Settings */
+  --tab-h: 38px;  --sheet-r: 14px;
+  --sheet-gap: 24px;            /* spazio tra voci base e Settings (verticale) */
+  --sheet-pad-top: 16px;        /* spazio sopra la prima voce (verticale) */
+  --sheet-top-margin: 14px;     /* fascia piena in alto quando le impostazioni scorrono */
+  --fade-h: 16px;               /* ombra sotto quella fascia */
+  --sheet-bottom-margin: 32px;
+  --sheet-end: 48px;            /* spazio dopo l'ultima voce dei sottopannelli */
+  --sbs-inset: 28px;            /* distanza delle voci dai bordi nel formato affiancato (lascia spazio al triangolo) */
+  --tri-w: 10px;  --tri-h: 14px;  /* triangolo sul bordo sinistro di Settings */
+  --scrim: rgba(0, 0, 0, 0.55);   --drawer-t: 0.28s;  --scroll-w: 8px;
+  /* Animazioni */
+  --fade: 0.2s;  --press: 0.12s;  --press-scale: 0.95;
+}
+
+/* ---------- 2. BASE ---------- */
+* { box-sizing: border-box; }
+html, body { height: 100%; overflow: hidden; }
+body { margin: 0; background: var(--surface); color: var(--white); font: 14px "LS", "League Spartan", Arial, sans-serif; line-height: 1; }
+.stage { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.panel { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
+.panel.noanim, .panel.noanim * { transition: none !important; } /* durante il ricalcolo del formato */
+
+/* ---------- 3. PULSANTI ---------- */
+.b { height: var(--btn-h); padding: 0 10px; font: inherit; white-space: nowrap; overflow: hidden; cursor: pointer; border-radius: 0; background: none;
+  color: var(--white); border: 1px solid var(--white);
+  transition: color var(--fade), border-color var(--fade), transform var(--press); }
+.b:hover { color: var(--white-h); border-color: var(--white-h); }
+.b.on { color: var(--tint); border-color: var(--tint); }
+.b.on:hover { color: var(--tint-h); border-color: var(--tint-h); }
+.b:active { transform: scale(var(--press-scale)); }
+.act { display: flex; align-items: center; justify-content: center; gap: 8px; width: min(100%, var(--act-w)); }
+.act svg { width: 18px; height: 18px; }
+.act .t { position: relative; top: 1px; }   /* allinea il testo all'icona */
+.act.go { color: var(--tint); border-color: var(--tint); }
+.act.go:hover { color: var(--tint-h); border-color: var(--tint-h); }
+/* pulsanti secondari (Tracklist, Blacklist, Settings, Delete Markers): grigi se inattivi, bianchi se attivi (.live) */
+.act.q:not(.live) { color: var(--grey-2); border-color: var(--grey-2); cursor: default; }
+.act.q:not(.live):active { transform: none; }
+.acts3 { display: flex; gap: var(--gap); }
+.act.ico { width: var(--btn-h); padding: 0; gap: 0; }
+.val, .link { font: inherit; color: var(--tint); background: none; border: 0; padding: 0; cursor: pointer; transition: color var(--fade); }
+.val:hover, .link:hover { color: var(--tint-h); }
+.val { cursor: ns-resize; touch-action: none; user-select: none; }   /* il numero si puo' trascinare */
+input.edit { width: 58px; text-align: right; border-bottom: 1px solid var(--tint); outline: 0; }
+.ic { width: 20px; height: 20px; display: block; }
+.refresh { background: none; border: 0; padding: 0; color: var(--tint); cursor: pointer; transition: color var(--fade), transform var(--press); }
+.refresh:hover { color: var(--tint-h); }
+.refresh:active { transform: scale(0.88); }
+.refresh.spin svg { animation: spin 0.5s; }
+@keyframes spin { to { transform: rotate(-360deg); } }
+
+/* ---------- 4. SEZIONI ---------- */
+.block, .selrow { position: relative; height: var(--sec-h); padding: var(--sec-pad) var(--sec-pad-x); }
+.block { margin: 0 var(--inset); }
+.block::after, .selrow::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; width: min(100%, var(--line-w)); height: 1px; margin: 0 auto; background: var(--grey-2); }
+.sheet .block:last-child::after { display: none; }   /* nessuna linea sotto l'ultima sezione */
+.row { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); }     /* etichetta + menu */
+.row > span { flex: 1 1 auto; min-width: var(--label-min); }
+.block.slide { display: flex; flex-direction: column; justify-content: space-between; height: calc(var(--sec-h) + var(--slide-extra)); }                    /* intestazione + slider */
+.head { display: flex; justify-content: space-between; align-items: center; }
+.grp { display: none; }   /* contiene solo le opzioni: app.js le trasforma nei menu a tendina */
+.sub { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slider { position: relative; height: 12px; cursor: pointer; touch-action: none; }
+.slider i { position: absolute; display: block; }
+.a, .s2 { top: 5px; height: 2px; background: var(--grey-1); }
+.a { left: 0; }
+.thumb { top: 0; width: 12px; height: 12px; margin-left: -6px; background: var(--surface); border: 2px solid var(--white); border-radius: 50%;
+  transition: border-color var(--fade), transform var(--press); }
+.slider:hover .thumb { border-color: var(--white-h); }
+.slider.drag .thumb { border-color: var(--tint); transform: scale(1.1); }
+
+/* ---------- 5. ZONA SUPERIORE ---------- */
+.top { flex: 0 0 auto; padding-bottom: var(--sheet-gap); }
+/* marchio e titolo Settings: stessa altezza, le loro linee (grigio 1) cadono sulla stessa riga */
+.logo, .shead { position: relative; height: calc(2 * var(--sec-h)); padding: var(--sec-pad) 0; display: flex; align-items: center; }
+.logo { margin: 0 var(--inset); justify-content: center; }
+.logo svg { width: calc(100% * var(--logo-scale)); height: calc(100% * var(--logo-scale)); }
+.logo::after, .shead::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--grey-1); }
+.selrow { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); width: min(calc(100% - 2 * var(--inset)), var(--line-w)); margin: 0 auto; }
+/* traccia selezionata: segnaposto in corsivo e spento, con una traccia scelta testo bianco senza corsivo */
+.selrow #sel { flex: 1; text-align: center; font-style: italic; }
+.selrow #sel.has { color: var(--white); font-style: normal; }
+.tip { display: none; position: fixed; z-index: 50; max-width: min(360px, calc(100vw - 16px)); padding: 10px 12px; line-height: 1.35; pointer-events: none;
+  background: var(--bg); border: 1px solid var(--grey-1); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
+.tip.show { display: block; }
+.tip-name { color: var(--white); font-weight: 600; word-break: break-word; }
+.tip-name:not(:first-child) { margin-top: 10px; }
+.tip-meta { margin-top: 4px; color: var(--muted); }
+.tip-meta b { color: var(--white); font-weight: 600; }
+.tip-text { margin-top: 6px; }
+.actions { display: flex; flex-direction: column; align-items: center; gap: var(--gap); padding: var(--sec-pad) var(--inset); }
+.run { width: min(100%, var(--act-w)); margin-top: 10px; display: none; }
+.run.show { display: block; }
+.run .bar { height: 2px; background: var(--surface); }
+.run .bar i { display: block; height: 100%; width: 0; background: var(--tint); }
+.run .sub { width: var(--line-w); margin: 6px 0 0 calc((var(--act-w) - var(--line-w)) / 2); text-align: center; }
+.run.stopped .bar { display: none; }
+
+/* ---------- 6. PANNELLO SETTINGS ---------- */
+.drawer { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.tab { align-self: center; flex: 0 0 auto; display: flex; align-items: center; gap: 8px; height: var(--tab-h); padding: 0 18px; margin-bottom: -1px;
+  background: var(--surface); color: var(--white); border: 0; border-radius: var(--sheet-r) var(--sheet-r) 0 0; font: inherit; cursor: pointer; }
+.tab .chev { width: 16px; height: 16px; transition: transform var(--drawer-t); }
+.panel:not(.dm) .tab { pointer-events: none; cursor: default; }
+.panel:not(.dm) .chev { display: none; }
+.sheet { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: var(--sheet-end); background: var(--surface); border-radius: var(--sheet-r) var(--sheet-r) 0 0; }
+.shead { display: none; margin: 0 var(--sbs-inset); font-size: 20px; }
+.view { display: none; }
+.view.on { display: block; }
+.view > :first-child { margin-top: var(--sheet-pad-top); }   /* margine (non padding): cosi' l'ombra resta attaccata al bordo */
+.tri { display: none; }
+/* barre di scorrimento sempre visibili */
+.sheet::-webkit-scrollbar, .top::-webkit-scrollbar { width: var(--scroll-w); }
+.sheet::-webkit-scrollbar-track, .top::-webkit-scrollbar-track { background: transparent; }
+.sheet::-webkit-scrollbar-thumb, .top::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
+.sheet::-webkit-scrollbar-thumb:hover, .top::-webkit-scrollbar-thumb:hover { background: var(--white); }
+/* quando le impostazioni scorrono (.scrolled la imposta app.js): fascia piena in alto + ombra sotto di essa */
+.sheet::before { content: ""; position: sticky; top: 0; display: block; z-index: 2; pointer-events: none;
+  height: calc(var(--sheet-top-margin) + var(--fade-h)); margin-bottom: calc(-1 * (var(--sheet-top-margin) + var(--fade-h)));
+  background: linear-gradient(var(--surface) var(--sheet-top-margin), transparent); opacity: 0; transition: opacity var(--fade); }
+.sheet.scrolled::before { opacity: 1; }
+
+/* ---------- 7. FORMATI (classi impostate da app.js sul .panel: dm, sbs, mini) ---------- */
+/* dm = Settings a scomparsa, ancorato in basso, con velo scuro dietro */
+.panel.dm { padding-bottom: var(--tab-h); }
+.panel.dm .top { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 0; }
+.panel.dm .drawer { position: fixed; left: 0; right: 0; bottom: 0; max-height: 100vh; z-index: 20; pointer-events: none;
+  transform: translateY(calc(100% - var(--tab-h))); transition: transform var(--drawer-t) ease; }
+.panel.dm .drawer > * { pointer-events: auto; }   /* le zone vuote lasciano passare il clic al velo, che chiude */
+.panel.dm.open .drawer { transform: translateY(0); }
+.panel.dm.open .chev { transform: rotate(180deg); }
+.scrim { position: fixed; inset: 0; z-index: 15; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity var(--drawer-t) ease; }
+.panel.dm.open .scrim { opacity: 1; pointer-events: auto; }
+/* sbs = affiancato: pulsanti a sinistra, impostazioni a destra (scorrono da sole) */
+.panel.sbs { flex-direction: row; }
+.panel.sbs .top { flex: 58 1 0%; min-width: 0; min-height: 0; overflow-y: auto; padding-bottom: 0; }
+.panel.sbs .drawer { flex: 42 1 0%; min-width: 0; min-height: 0; position: relative; }
+.panel.sbs .tab { display: none; }
+.panel.sbs .sheet { border-radius: 0; }
+.panel.sbs .howto, .panel.sbs #blText { margin-left: calc(var(--sbs-inset) + var(--sec-pad-x)); margin-right: calc(var(--sbs-inset) + var(--sec-pad-x)); }
+.panel.sbs #blText { width: calc(100% - 2 * (var(--sbs-inset) + var(--sec-pad-x))); }
+.panel.sbs .sheet .block { margin-left: var(--sbs-inset); margin-right: var(--sbs-inset); width: calc(100% - 2 * var(--sbs-inset)); }
+.panel.sbs .view > :first-child { margin-top: 0; }
+.panel.sbs .shead { display: flex; }
+.panel.sbs .tri { display: block; position: absolute; left: 0; top: 50%; width: 0; height: 0; transform: translateY(-50%); pointer-events: none; z-index: 3;
+  border-top: var(--tri-h) solid transparent; border-bottom: var(--tri-h) solid transparent; border-left: var(--tri-w) solid var(--bg); }
+/* mini = compatto (poca altezza): fascia del marchio e di Settings alta una riga */
+.panel.mini { --logo-scale: 1; }
+.panel.mini .logo, .panel.mini .shead { height: var(--sec-h); }
+
+/* ---------- 8. MENU A TENDINA (stile Premiere: valore + freccia, la lista si apre in un popup) ---------- */
+.row .dd { position: relative; flex: 0 1 var(--dd-w); min-width: var(--dd-min-w); height: var(--btn-h); }
+.dd-btn { width: 100%; height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 0 10px; font: inherit; cursor: pointer;
+  color: var(--white); background: var(--bg); border: 1px solid var(--bg); border-radius: var(--dd-r); transition: color var(--fade), border-color var(--fade); }
+.dd-btn:hover { color: var(--white-h); border-color: var(--grey-1); }
+.dd-btn span { line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* interlinea piu' alta: l'ellissi non taglia f, g, p */
+.dd-chev { flex: 0 0 auto; width: 14px; height: 14px; transform: rotate(180deg); transition: transform var(--fade); }
+.dd.open .dd-chev { transform: none; }
+.dd-pop { display: none; position: fixed; z-index: 40; padding: 4px 0; background: var(--bg); border: 1px solid var(--grey-1); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
+.dd-pop.show { display: block; }
+.dd-opt { position: relative; display: block; width: 100%; height: var(--btn-h); padding: 0 16px 0 32px; text-align: left; white-space: nowrap; font: inherit; cursor: pointer;
+  color: var(--white); background: none; border: 0; transition: color var(--fade), background var(--fade); }
+.dd-opt:hover { color: var(--white-h); background: rgba(255, 255, 255, 0.08); }
+.dd-opt.sel::before { content: ""; position: absolute; left: 13px; top: 50%; width: 4px; height: 9px; border: solid var(--tint); border-width: 0 2px 2px 0; transform: translateY(-65%) rotate(45deg); }
+
+/* ---------- 9. RIQUADRI (Blacklist, Error) ---------- */
+.ov { position: fixed; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center; padding: 17px; background: rgba(0, 0, 0, 0.62); }
+.ov.show { display: flex; animation: f 0.18s; }
+@keyframes f { from { opacity: 0; } }
+.dlg { width: 100%; max-width: 420px; padding: 16px; background: var(--bg); border: 1px solid var(--grey-1); }
+.dlg h3 { margin: 0 0 12px; font-weight: 600; display: flex; justify-content: space-between; }
+.dlg p { margin: 0 0 16px; line-height: 1.35; }
+.btns { display: flex; justify-content: flex-end; gap: 7px; }
+.btns .b { padding: 0 16px; }
+
+/* ---------- 10. VISTE DEL PANNELLO: Tracklist e Blacklist (stessa struttura di Settings) ----------
+   Altezze intere (multipli di 4px): cosi' le linee da 1px restano sottili anche con lo schermo al 125%. */
+.block.info { display: flex; flex-direction: column; justify-content: center; }   /* la sua linea cade come quella di "track found" */
+#vTracks .info::after { width: auto; margin: 0; background: var(--grey-1); }
+.kv { display: flex; justify-content: space-between; gap: var(--gap); line-height: 16px; color: var(--white); }
+.kv b { font-weight: 400; color: var(--muted); }
+.block.item { display: flex; flex-direction: column; }
+.item .name, .item .meta { line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .meta { color: var(--muted); }
+.empty { margin: 0; padding: 16px var(--inset); color: var(--muted); font-style: italic; }
+.howto { margin: 12px calc(var(--inset) + var(--sec-pad-x)); color: var(--muted); line-height: 20px; }
+/* casella di testo: stesso aspetto dei menu di Settings */
+#blText { display: block; width: calc(100% - 2 * (var(--inset) + var(--sec-pad-x))); margin: 0 calc(var(--inset) + var(--sec-pad-x)) 28px; padding: 8px 10px; resize: none; overflow: hidden;
+  font: inherit; line-height: 24px; color: var(--white); background: var(--bg); border: 1px solid var(--bg); border-radius: var(--dd-r); outline: 0; cursor: text; transition: border-color var(--fade); }
+#blText:hover, #blText:focus { border-color: var(--grey-1); }
+.applybar { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: 10px; padding: var(--sec-pad) calc(var(--inset) + var(--sec-pad-x)); background: var(--surface); }
+.applybar::before { content: ""; position: absolute; top: 0; left: 0; right: 0; width: min(calc(100% - 2 * var(--inset)), var(--line-w)); height: 1px; margin: 0 auto; background: var(--grey-2); }
+.panel.sbs .applybar { padding-left: calc(var(--sbs-inset) + var(--sec-pad-x)); }   /* allineato a "Entries" */
+.panel:not(.sbs) .applybar { padding-bottom: var(--sheet-bottom-margin); }
+/* Blacklist: la barra Apply arriva fino in fondo; l'ombra compare se sotto c'e' altro testo (.more) */
+.sheet.black { padding-bottom: 0; }
+.applybar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: calc((var(--sheet-top-margin) + var(--fade-h)) / 2); pointer-events: none;
+  background: linear-gradient(to top, var(--surface) calc(var(--sheet-top-margin) / 2), transparent); opacity: 0; transition: opacity var(--fade); }
+.sheet.more .applybar::after { opacity: 1; }
+/* ombra in basso dei sottopannelli (specchio di quella in alto); la Blacklist ha la sua sopra Apply */
+.drawer { position: relative; }
+.fade-btm { position: absolute; left: 0; right: var(--scroll-w); bottom: 0; height: calc(var(--sheet-top-margin) + var(--fade-h)); pointer-events: none !important;
+  background: linear-gradient(to top, var(--surface) var(--sheet-top-margin), transparent); opacity: 0; transition: opacity var(--fade); }
+.sheet.more ~ .fade-btm { opacity: 1; }
+.sheet.black ~ .fade-btm { display: none; }
+/* firma a sinistra e social a destra: in verticale sulla riga della linguetta, nell'affiancato in fondo alla colonna sinistra */
+.top { position: relative; display: flex; flex-direction: column; }
+.sign { position: absolute; z-index: 1; top: 100%; left: 0; right: 0; height: var(--tab-h); display: flex; align-items: center; justify-content: space-between;
+  padding: 0 10px; color: var(--grey-2); pointer-events: none; }
+.social { display: flex; gap: 14px; }
+.social button { display: block; padding: 0; background: none; border: 0; color: inherit; cursor: pointer; pointer-events: auto; transition: color var(--fade); }
+.social button:hover { color: var(--white); }
+.social svg { display: block; width: 18px; height: 18px; }
+@media (max-width: 330px) { .sign { padding: 0 6px; font-size: 12px; } .social { gap: 8px; } .social svg { width: 16px; height: 16px; } }
+.panel.dm .top { position: static; }   /* la linguetta e' in fondo al pannello */
+.panel.dm .sign { top: auto; bottom: 0; }
+.panel.sbs .sign { position: static; flex: 0 0 auto; margin-top: auto; padding: 0 var(--inset); }
+.warn { display: none; color: var(--tint); }
+.warn-ic { width: 20px; height: 20px; display: block; }
+#vBlack.dirty .warn { display: block; }
+/* freccia "apri il log": spenta finche' non esiste un log */
+.logbtn { width: var(--btn-h); height: var(--btn-h); display: flex; align-items: center; justify-content: flex-end; padding: 0; background: none; border: 0; color: var(--grey-1); cursor: default; }
+.logbtn.live { color: var(--tint); cursor: pointer; }
+.logbtn.live:hover { color: var(--tint-h); }
+.log-chev { width: 16px; height: 16px; transform: rotate(90deg); }
