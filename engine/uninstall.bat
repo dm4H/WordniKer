@@ -1,10 +1,14 @@
 @echo off
-set "WN=%LOCALAPPDATA%\WordniKer"
-set "UV=%WN%\uv\uv.exe"
-set "PY=%WN%\env\Scripts\python.exe"
-set "UV_PYTHON_INSTALL_DIR=%WN%\python"
-echo This removes the WordniKer engine and its libraries. Close this window to keep them.
+title WordniKer uninstall
+echo This removes everything WordniKer created: engine, libraries, models, settings, blacklist and logs.
+echo Close Premiere Pro first. To cancel, close this window now.
 pause
-reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v WordniKer /f >nul 2>&1
-rmdir /s /q "%WN%"
-del "%~dp0installed.txt" 2>nul
+cd /d "%TEMP%"
+rem The block is read as a whole before it runs, so this file can delete itself.
+(
+  rmdir /s /q "%LOCALAPPDATA%\WordniKer" 2>nul
+  if exist "%LOCALAPPDATA%\WordniKer" echo Some files are still in use. Close Premiere Pro and delete the folder "%LOCALAPPDATA%\WordniKer"
+  echo Done. You can now remove the plugin from Creative Cloud.
+  pause
+  exit /b
+)

@@ -215,6 +215,8 @@ input.edit { width: 58px; text-align: right; border-bottom: 1px solid var(--tint
 .block.item { display: flex; flex-direction: column; }
 .item .name, .item .meta { line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .meta { color: var(--muted); }
+.block.item { height: auto; min-height: var(--sec-h); }
+.item .meta { white-space: normal; }   /* la nota "no audio" puo' andare a capo */
 .empty { margin: 0; padding: 16px var(--inset); color: var(--muted); font-style: italic; }
 .howto { margin: 12px calc(var(--inset) + var(--sec-pad-x)); color: var(--muted); line-height: 20px; }
 /* casella di testo: stesso aspetto dei menu di Settings */
@@ -240,11 +242,14 @@ input.edit { width: 58px; text-align: right; border-bottom: 1px solid var(--tint
 .top { position: relative; display: flex; flex-direction: column; }
 .sign { position: absolute; z-index: 1; top: 100%; left: 0; right: 0; height: var(--tab-h); display: flex; align-items: center; justify-content: space-between;
   padding: 0 10px; color: var(--grey-2); pointer-events: none; }
-.social { display: flex; gap: 14px; }
+#by { position: relative; top: 1.5px; display: flex; gap: 6px; line-height: 16px; white-space: nowrap; }   /* 1.5px: il font siede alto, cosi' il centro coincide con quello delle icone */
+#by.two { flex-direction: column-reverse; gap: 0; }   /* poco spazio: la versione sale sopra la firma */
+#by.two .dot { display: none; }
+.social { display: flex; align-items: center; gap: 14px; }
 .social button { display: block; padding: 0; background: none; border: 0; color: inherit; cursor: pointer; pointer-events: auto; transition: color var(--fade); }
 .social button:hover { color: var(--white); }
-.social svg { display: block; width: 18px; height: 18px; }
-@media (max-width: 330px) { .sign { padding: 0 6px; font-size: 12px; } .social { gap: 8px; } .social svg { width: 16px; height: 16px; } }
+.social svg { display: block; width: 20px; height: 20px; }
+@media (max-width: 330px) { .sign { padding: 0 6px; font-size: 12px; } .social { gap: 9px; } .social svg { width: 17px; height: 17px; } }
 .panel.dm .top { position: static; }   /* la linguetta e' in fondo al pannello */
 .panel.dm .sign { top: auto; bottom: 0; }
 .panel.sbs .sign { position: static; flex: 0 0 auto; margin-top: auto; padding: 0 var(--inset); }

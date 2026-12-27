@@ -21,7 +21,7 @@ const THUMB_GAP = 10; // vuoto nella linea dello slider attorno alla manopola (p
 
 const S = {
   model: "medium", language: "auto", denoise: "light", tolerance: 40, padding: 0.15, area: "inout",
-  blacklist: ["cazzo", "fanculo", "porca *", "bocchin*"],
+  blacklist: [],
   markers: false, running: false, log: false, engine: true,
 };
 let selection = { clips: [], range: null }; // clip caricati dal plugin (all'avvio e con il pulsante di ricarica)
@@ -37,19 +37,23 @@ function render() {
   const found = selection.clips.length > 0;
   $("#sel").classList.toggle("has", found);
   $("#sel").textContent = found ? "track found" : "no track selected";
-  $("#tlBtn").classList.toggle("live", found);
   $("#del").classList.toggle("live", S.markers);
   $("#logBtn").classList.toggle("live", S.log);
   $("#go .t").textContent = S.running ? "Cancel" : S.engine ? "Start" : "Set up";
   if (view === "tracks") renderTracks();
 }
+let hideTimer = 0;
 function showRun(text, pct) {
+  clearTimeout(hideTimer); // una chiusura rimasta in attesa non deve nascondere il nuovo avanzamento
   $("#run").classList.add("show");
   $("#run").classList.remove("stopped");
   $("#bar").style.width = pct + "%";
   $("#phase").textContent = text;
 }
-const hideRun = (delay = 0) => setTimeout(() => $("#run").classList.remove("show"), delay);
+function hideRun(delay = 0) {
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => $("#run").classList.remove("show"), delay);
+}
 function showError(message) {
   $("#errMsg").textContent = message;
   $("#ovErr").classList.add("show");
@@ -239,19 +243,19 @@ function setView(name) {
   for (const [key, v] of Object.entries(VIEWS)) $("#" + v.id).classList.toggle("on", key === name);
   $("#shead").textContent = $("#tabText").textContent = VIEWS[name].title;
   $("#sheet").scrollTop = 0;
-  $("#sheet").classList.remove("scrolled", "more");
   $("#sheet").classList.toggle("black", name === "black");
   hideTip();
   closePop();
   if (name === "tracks") renderTracks();
   if (name === "black") fitBlacklist();
+  updateShadows(); // subito: se la vista non cambia dimensione nessuno le ricalcola
 }
 function openView(name) {
   if ($("#panel").classList.contains("dm") && drawerOpen && view === name) return setDrawer(false); // stesso pulsante: chiude
   setView(name);
   setDrawer(true); // agisce solo nel formato a scomparsa
 }
-$("#tlBtn").onclick = () => selection.clips.length && openView("tracks");
+$("#tlBtn").onclick = () => openView("tracks");
 $("#blBtn").onclick = () => openView("black");
 $("#stBtn").onclick = () => openView("settings");
 
@@ -268,12 +272,15 @@ function renderTracks() {
     ...(clips.length
       ? clips.map((c) => {
           const item = el("div", "block item");
-          item.append(el("div", "name", c.name), el("div", "meta", fmtTime(c.from) + " - " + fmtTime(c.to)));
+          const meta = el("div", "meta", fmtTime(c.from) + " - " + fmtTime(c.to));
+          if (c.noAudio) meta.append(el("span", "skip", " • no audio, will be skipped"));
+          item.append(el("div", "name", c.name), meta);
           item.title = c.path;
           return item;
         })
-      : [el("p", "empty", selection.clips.length ? "No tracks between In and Out" : "No tracks selected")])
+      : [el("p", "empty", selection.clips.length ? "No tracks between In and Out" : "Select any track and reload to show them here")])
   );
+  updateShadows();
 }
 
 // Blacklist: testo modificabile, si applica con Apply; l'icona di avviso compare se ci sono modifiche non applicate
@@ -317,7 +324,24 @@ $("#refresh").onclick = (e) => {
   b.classList.add("spin");
   send({ type: "refresh" });
 };
-$("#del").onclick = () => S.markers && send({ type: "delete" });
+// i marker si cancellano solo dopo conferma
+const confirmDel = (show) => $("#ovDel").classList.toggle("show", show);
+$("#del").onclick = () => S.markers && confirmDel(true);
+$("#delNo").onclick = () => confirmDel(false);
+$("#delYes").onclick = () => { confirmDel(false); send({ type: "delete" }); };
+$("#ovDel").onclick = (e) => e.target.id === "ovDel" && confirmDel(false);
+// la firma va su due righe quando la riga intera non entra accanto alle icone (o alla linguetta)
+function fitSign() {
+  const sign = $(".sign"), by = $("#by");
+  by.classList.remove("two");
+  const room = $("#panel").classList.contains("sbs")
+    ? sign.clientWidth - 2 * css("--inset") - $(".social").offsetWidth
+    : (sign.clientWidth - $("#tab").offsetWidth) / 2;
+  by.classList.toggle("two", by.offsetWidth > room - 16);
+}
+const signWatch = new ResizeObserver(fitSign);
+[$(".sign"), $("#tab")].forEach((n) => signWatch.observe(n));
+document.fonts.ready.then(fitSign);
 $("#go").onclick = () => {
   if (S.running) return send({ type: "cancel" });
   if (!S.engine) { showRun("Follow the setup window", 0); return send({ type: "setup" }); }
@@ -343,6 +367,7 @@ window.addEventListener("message", (e) => {
     case "engine":
       if (m.ready && !S.engine) hideRun();
       S.engine = m.ready; render(); break;
+    case "version": $("#ver").textContent = m.text; fitSign(); break;
     case "log": S.log = m.present; render(); break;
     case "cancelled":
       S.running = false; render();
@@ -353,9 +378,11 @@ window.addEventListener("message", (e) => {
     case "progress": showRun(m.phase, m.pct); break;
     case "done":
       S.running = false; render();
-      if (m.warning) { hideRun(); showError(m.warning); break; }
-      showRun((m.language ? m.language + " · " : "") + (m.count ? "Done: " + m.count + (m.count === 1 ? " marker" : " markers") : "Done: no words found"), 100);
-      hideRun(2500);
+      showRun((m.language ? m.language + " · " : "") +
+        (m.count ? "Done: " + m.count + (m.count === 1 ? " marker" : " markers") : m.found ? "Done: already marked" : "Done: no words found") +
+        (m.sequence ? " in " + m.sequence : ""), 100);
+      hideRun(m.sequence ? 6000 : 2500);
+      if (m.warning) showError(m.warning);
       break;
     case "error":
       S.running = false; render();
@@ -369,7 +396,7 @@ window.addEventListener("message", (e) => {
    Si sceglie solo in base allo spazio, sempre sull'altezza della vista Settings (cosi' cambiare vista non cambia il formato). */
 let drawerOpen = false;
 function layout() {
-  const panel = $("#panel"), sheet = $("#sheet"), H = window.innerHeight;
+  const panel = $("#panel"), H = window.innerHeight;
   closePop();
   hideTip();
   panel.classList.add("noanim"); // niente transizioni mentre si ricalcola
@@ -412,7 +439,8 @@ const shadowWatch = new ResizeObserver(updateShadows);
 [$("#sheet"), $("#vSettings"), $("#vTracks"), $("#vBlack")].forEach((n) => shadowWatch.observe(n));
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (popFor) closePop();
+  if ($("#ovDel").classList.contains("show")) confirmDel(false);
+  else if (popFor) closePop();
   else setDrawer(false);
 });
 let layoutFrame = 0;

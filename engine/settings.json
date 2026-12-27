@@ -1,10 +1,8 @@
 {
  "model": "medium",
- "device": "auto",
  "denoise": "light",
  "tolerance": 0.4,
  "pad": 0.15,
  "language": null,
- "vad_threshold": 0.5,
  "area": "inout"
 }

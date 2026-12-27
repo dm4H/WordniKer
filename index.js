@@ -3,8 +3,7 @@ const { entrypoints, storage, shell } = require("uxp");
 const ppro = require("premierepro");
 const fs = storage.localFileSystem;
 const TAG = "[BL]", VERSION = "1.0.0";
-const ENGINE = ["engine.py", "blacklist_matcher.py", "run.bat", "setup.bat", "uninstall.bat"];
-const OLD = ["analizza_da_premiere.py", "trascrivi.py", "avvia_da_premiere.bat", "installa_dipendenze.bat"];
+const ENGINE = ["engine.py", "blacklist_matcher.py", "run.bat", "setup.bat", "requirements.txt", "requirements-nvidia.txt"];
 const LINKS = { reddit: "https://www.reddit.com/user/_H_OnYou/", instagram: "https://www.instagram.com/h.on.you/", github: "https://github.com/dm4H" };
 const wv = document.getElementById("wv"), st = document.getElementById("st");
 const post = (m) => wv.postMessage(m);
@@ -16,33 +15,19 @@ const errText = (e) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let data = null, busy = false, started = false;
 let job = null, cancelled = false, engineState = null;
-let loaded = [], range = null;   // clip e In/Out letti all'ultima ricarica: Start lavora solo su questi
+let loaded = [], range = null, target = null;   // clip, In/Out e sequenza dell'ultima ricarica: Start lavora solo su questi
+const hasSound = new Map();                     // percorso -> risposta del motore (ha audio o no)
+const IMAGE = /\.(png|jpe?g|gif|bmp|tiff?|psd|webp|ai|eps|tga|exr|dpx)$/i;
+const MIN_MARKER = 0.05;                        // secondi: piu' corto non si crea (circa un fotogramma)
 
-// ---- modalita' sicura: se un passo blocca il pannello, alla riapertura viene disattivato e segnalato
-const ls = {
-  get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
-  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* ignora */ } },
-  del: (k) => { try { localStorage.removeItem(k); } catch (e) { /* ignora */ } },
-};
-const SAFE_TAG = "r6";   // cambia a ogni nuova versione: azzera le disattivazioni della modalita' sicura
-if (ls.get("wn_tag") !== SAFE_TAG) { ls.del("wn_skip"); ls.del("wn_inflight"); ls.del("wn_fit_pending"); ls.set("wn_tag", SAFE_TAG); }
-const skipped = new Set((ls.get("wn_skip") || "").split(",").filter(Boolean));
-const crashed = ls.get("wn_inflight");
-if (ls.get("wn_fit_pending")) { skipped.add("fit"); ls.set("wn_skip", [...skipped].join(",")); ls.del("wn_fit_pending"); }
-if (crashed) { skipped.add(crashed); ls.set("wn_skip", [...skipped].join(",")); ls.del("wn_inflight"); }
-async function step(name, fn) {
-  if (skipped.has(name)) return null;
-  ls.set("wn_inflight", name);
-  try { return await fn(); } finally { ls.del("wn_inflight"); }
-}
 async function init() {
   if (started) return;
   started = true;
   try {
-    await step("install", () => install());
-    await step("settings", async () => post({ type: "settings", settings: await loadSettings() }));
-    await step("selection", () => pushSelection());
-    await step("markers", () => pushMarkers());
+    await install();
+    post({ type: "settings", settings: await loadSettings() });
+    await pushSelection();
+    await pushMarkers();
     await pushLog();
     await pushEngine();
     setInterval(pushEngine, 2000);
@@ -50,30 +35,34 @@ async function init() {
 }
 
 entrypoints.setup({ panels: { wordniker: { show() {} } } });
-
-if (skipped.size) { st.textContent = "Safe mode, disabled steps: " + [...skipped].join(", "); }
-wv.addEventListener("loadstop", () => { if (!skipped.size) st.style.display = "none"; setTimeout(init, 600); });
 wv.addEventListener("loaderror", (e) => { st.style.display = "block"; st.textContent = "WebView error " + e.code + ": " + e.message; });
-setTimeout(() => { init(); }, 5000);
+setTimeout(init, 5000);   // di riserva, se la pagina non manda "ready"
 
 // ---------------------------------------------------- cartella dati + installazione
 async function readText(folder, name) { try { return await (await folder.getEntry(name)).read(); } catch (e) { return null; } }
 async function writeText(folder, name, text) { await (await folder.createFile(name, { overwrite: true })).write(text); }
 async function removeFile(name) { try { await (await data.getEntry(name)).delete(); } catch (e) { /* assente */ } }
 
-async function install() {
-  if (data) return;
-  data = await fs.getDataFolder();                       // cartella dati del plugin (in AppData\Roaming)
+// Tutti i file di WordniKer stanno in %LOCALAPPDATA%\WordniKer (richiede "localFileSystem": "fullAccess"):
+// app\ = motore, impostazioni, blacklist e log; accanto: librerie, modelli e uninstall.bat.
+let installing = null;
+const install = () => installing || (installing = prepare().catch((e) => { installing = null; throw e; }));   // una volta sola, anche se chiamata insieme
+
+async function folderIn(parent, name) {
+  try { return await parent.getEntry(name); } catch (e) { return parent.createFolder(name); }
+}
+async function prepare() {
+  const home = require("os").homedir().replace(/\\/g, "/");
+  const root = await folderIn(await fs.getEntryWithUrl("file:/" + home + "/AppData/Local"), "WordniKer");
+  const folder = await folderIn(root, "app");
   const eng = await (await fs.getPluginFolder()).getEntry("engine");
   const bundled = async (n) => (await eng.getEntry(n)).read();
-  await writeText(data, "stop.txt", "stop");                  // chiude il motore in background della 2.0.0
-  for (const n of OLD) await removeFile(n);
-  for (const n of ENGINE) await writeText(data, n, await bundled(n));
-  if ((await readText(data, "blacklist.txt")) === null) await writeText(data, "blacklist.txt", await bundled("blacklist.txt"));
-  if ((await readText(data, "settings.json")) === null) {   // conserva le impostazioni della versione precedente
-    await writeText(data, "settings.json", (await readText(data, "impostazioni.json")) || (await bundled("settings.json")));
+  for (const n of ENGINE) await writeText(folder, n, await bundled(n));
+  await writeText(root, "uninstall.bat", await bundled("uninstall.bat"));
+  for (const n of ["blacklist.txt", "settings.json"]) {
+    if ((await readText(folder, n)) === null) await writeText(folder, n, await bundled(n));
   }
-  await writeText(data, "version.txt", VERSION);          
+  data = folder;
 }
 
 async function loadSettings() {
@@ -103,45 +92,61 @@ async function seq() {
   if (!sequence) throw new Error("No active sequence. Open one in the timeline.");
   return { project, sequence };
 }
-async function readSelection() {
-  const { sequence } = await seq();
+// solo una risposta esplicita "nessun audio" conta; nel dubbio decide il motore, che apre il file
+async function audioMissing(clip, path) {
+  if (!path || IMAGE.test(path)) return true;
+  try { return (await clip.getComponentChain(ppro.Constants.MediaType.AUDIO)) === null; } catch (e) { return false; }
+}
+async function readSelection(sequence) {
   const sel = await sequence.getSelection();
   const items = sel ? await sel.getTrackItems() : [];
-  const clips = [], notes = [], seen = new Set();
+  const clips = [], seen = new Set();
   for (const item of items || []) {
-    let name = "clip";
     try {
       const clip = ppro.ClipProjectItem.cast(await item.getProjectItem());
-      name = (clip && clip.name) || "clip";
+      if (clip && (await clip.isSequence())) continue;   // sequenze annidate: non supportate
+      const name = (clip && clip.name) || (await item.getName()) || "clip";
       const path = clip ? await clip.getMediaFilePath() : "";
-      if (!path) { notes.push('"' + name + '" has no source file (nested sequence?).'); continue; }
-      const c = { name, path, start: (await item.getStartTime()).seconds, end: (await item.getEndTime()).seconds, sourceIn: (await item.getInPoint()).seconds };
-      const key = [path, c.sourceIn.toFixed(3), c.start.toFixed(3)].join("|");
+      const c = { name, path, silent: await audioMissing(clip, path), start: (await item.getStartTime()).seconds, end: (await item.getEndTime()).seconds, sourceIn: (await item.getInPoint()).seconds };
+      const key = [path || name, c.sourceIn.toFixed(3), c.start.toFixed(3)].join("|");
       if (!seen.has(key)) { seen.add(key); clips.push(c); }   // video e audio collegati: stesso tratto
-    } catch (e) { notes.push('"' + name + '" is not readable (' + errText(e) + ")."); }
+    } catch (e) { /* elemento senza media leggibile */ }
   }
-  return { clips, notes };
+  return clips;
 }
 async function toSegments(area) {
   let rs = -Infinity, re = Infinity;
   if (area === "inout" && range) { rs = range.in; re = range.out; }   // senza In/Out validi: clip interi
-  const segments = [], notes = [];
+  const segments = [];
   for (const c of loaded) {
     const part = computeSegment(c.start, c.end, c.sourceIn, rs, re);
-    if (part) segments.push(Object.assign({ clip_name: c.name, media_path: c.path }, part));
-    else notes.push('"' + c.name + '" is outside the in/out range.');
+    if (part && c.path) segments.push(Object.assign({ clip_name: c.name, media_path: c.path }, part));
   }
-  return { segments, notes };
+  return segments;
+}
+function postSelection() {
+  const clips = loaded.map((c) => ({ name: c.name, path: c.path, start: c.start, duration: c.end - c.start, noAudio: hasSound.has(c.path) ? !hasSound.get(c.path) : c.silent }));
+  post({ type: "selection", clips, range });
 }
 async function pushSelection() {
-  try { loaded = (await readSelection()).clips; } catch (e) { loaded = []; }
-  range = null;
+  loaded = []; range = null; target = null;
   try {
-    const { sequence } = await seq();
+    const { project, sequence } = await seq();
+    target = { project: project.guid, sequence: sequence.guid };   // identificativi interni: non cambiano se si rinomina
+    loaded = await readSelection(sequence);
     const a = (await sequence.getInPoint()).seconds, b = (await sequence.getOutPoint()).seconds;
     if (b > a) range = { in: a, out: b };
-  } catch (e) { /* intervallo non disponibile */ }
-  post({ type: "selection", clips: loaded.map((c) => ({ name: c.name, path: c.path, start: c.start, duration: c.end - c.start })), range });
+  } catch (e) { /* nessun progetto o sequenza aperta */ }
+  postSelection();
+}
+// la sequenza da cui sono state caricate le clip, anche se ora non e' quella attiva
+async function findSequence(t) {
+  try {
+    const project = await ppro.Project.getProject(t.project);
+    const sequence = (await project.getSequences()).find((q) => q.guid.toString() === t.sequence.toString());
+    if (sequence) return { project, sequence };
+  } catch (e) { /* progetto chiuso */ }
+  throw new Error("The sequence these clips were loaded from is no longer available (project closed or sequence deleted). No markers were added.");
 }
 async function pushLog() {
   let present = false;
@@ -152,8 +157,8 @@ async function openLog() {
   const result = await shell.openPath(data.nativePath.replace(/[\\/]+$/, "") + "\\logs", "WordniKer wants to open the folder with your transcription log.");
   if (result) throw new Error(result);
 }
-async function ownMarkers() {
-  const { project, sequence } = await seq();
+async function ownMarkers(where) {
+  const { project, sequence } = where || (await seq());
   const markers = await ppro.Markers.getMarkers(sequence);
   const mine = [];
   for (const m of await markers.getMarkers()) { const n = await m.getName(); if (typeof n === "string" && n.startsWith(TAG)) mine.push(m); }
@@ -162,21 +167,38 @@ async function ownMarkers() {
 async function pushMarkers() {
   try { post({ type: "markers", present: (await ownMarkers()).mine.length > 0 }); } catch (e) { post({ type: "markers", present: false }); }
 }
-async function createMarkers(matches) {
-  const { project, markers } = await ownMarkers();
+// le parti di [start, end] non coperte dagli intervalli gia' occupati
+function freeParts(start, end, taken) {
+  let parts = [[start, end]];
+  for (const [a, b] of taken) parts = parts.flatMap(([s, e]) => (b <= s || a >= e ? [[s, e]] : [[s, a], [b, e]].filter(([x, y]) => y > x)));
+  return parts.filter(([s, e]) => e - s >= MIN_MARKER);
+}
+async function createMarkers(matches, where) {
+  const { project, markers, mine } = await ownMarkers(where);
+  const taken = [];
+  for (const m of mine) {
+    const from = (await m.getStart()).seconds;
+    taken.push([from, from + Math.max(MIN_MARKER, (await m.getDuration()).seconds)]);
+  }
+  const added = [];   // un marker [BL] non si sovrappone mai a un altro: si crea solo la parte libera
+  for (const m of [...matches].sort((a, b) => a.start - b.start)) {
+    const from = Math.max(0, m.start);
+    for (const [a, b] of freeParts(from, Math.max(m.end, from + MIN_MARKER), taken)) { added.push({ m, a, b }); taken.push([a, b]); }
+  }
+  if (!added.length) return 0;
   const type = ppro.Marker.MARKER_TYPE_COMMENT || "Comment";
   let ok = false;
   project.lockedAccess(() => {
     ok = project.executeTransaction((tx) => {
-      for (const m of matches) {
+      for (const { m, a, b } of added) {
         tx.addAction(markers.createAddMarkerAction(TAG + " " + m.detected, type,
-          ppro.TickTime.createWithSeconds(Math.max(0, m.start)), ppro.TickTime.createWithSeconds(Math.max(0.04, m.end - m.start)),
+          ppro.TickTime.createWithSeconds(a), ppro.TickTime.createWithSeconds(b - a),
           "Blacklist: " + m.blacklist_entry + " (score " + m.score + ")"));
       }
     }, "Add WordniKer markers");
   });
   if (!ok) throw new Error("Premiere refused to create the markers.");
-  return matches.length;
+  return added.length;
 }
 async function removeMarkers() {
   const { project, markers, mine } = await ownMarkers();
@@ -203,9 +225,9 @@ async function setup() {
   if (result) throw new Error(result);
 }
 async function cancel() {
-  if (!busy || !job) return;
+  if (!busy) return;
   cancelled = true;
-  await writeText(data, "cancel.txt", job);
+  if (job) await writeText(data, "cancel.txt", job);
 }
 async function waitResult() {
   const t0 = Date.now(); let beat = null, beatAt = 0;
@@ -232,8 +254,9 @@ async function start(s) {
     if (!(await installed())) throw new Error("The engine is not installed. Press Set up.");
     stage = "selection";
     if (!loaded.length) throw new Error("No tracks loaded. Select clips in the timeline, then press reload.");
-    const { segments, notes } = await toSegments(s.area);
-    if (!segments.length) throw new Error(notes.join(" ") || "No clip can be analyzed.");
+    const where = target;   // fissata ora: ricaricare o cambiare sequenza non la sposta
+    const segments = await toSegments(s.area);
+    if (!segments.length) throw new Error("Nothing to analyze: the loaded clips have no media or are outside the in/out range.");
     stage = "request";
     await saveSettings(s);
     job = String(Date.now());
@@ -241,6 +264,7 @@ async function start(s) {
     try { await (await (await data.getEntry("logs")).getEntry("transcription_log.txt")).delete(); } catch (e) { /* assente */ }
     await pushLog();
     await writeText(data, "request.json", JSON.stringify({ job_id: job, segments }));
+    if (cancelled) { post({ type: "cancelled" }); return; }
     stage = "launch";
     const refused = await shell.openPath(enginePath("run.bat"), "WordniKer starts its analysis engine. It closes when the analysis is done.");
     if (refused) throw new Error(refused);
@@ -249,9 +273,16 @@ async function start(s) {
     if (!res) { post({ type: "cancelled" }); return; }
     stage = "markers";
     if (!res.ok) throw new Error(res.error || "Analysis failed.");
-    if (!res.matches.length && res.warnings.length) throw new Error(res.warnings.join(" "));
-    const n = res.matches.length ? await createMarkers(res.matches) : 0;
-    post({ type: "done", count: n, language: res.language, warning: res.warnings.join(" ") });
+    for (const x of segments) hasSound.set(x.media_path, !res.silent.includes(x.media_path));
+    postSelection();
+    const found = res.matches.length;
+    const count = found ? await createMarkers(res.matches, await findSequence(where)) : 0;
+    let elsewhere = "";   // nome della sequenza marcata, solo se non e' quella aperta
+    if (count) {
+      const marked = (await findSequence(where)).sequence;
+      try { if ((await seq()).sequence.guid.toString() !== marked.guid.toString()) elsewhere = marked.name; } catch (e) { elsewhere = marked.name; }
+    }
+    post({ type: "done", count, found, sequence: elsewhere, language: res.language, warning: res.warnings.join(" ") });
     await pushMarkers();
   } catch (e) { post({ type: "error", message: "[" + stage + "] " + errText(e) }); }
   finally { busy = false; await pushLog(); }
@@ -261,7 +292,7 @@ window.addEventListener("message", async (e) => {
   let m = e.data;
   if (typeof m === "string") { try { m = JSON.parse(m); } catch (x) { return; } }
   try {
-    if (m.type === "ready") { if (!skipped.size) st.style.display = "none"; engineState = null; await init(); await pushEngine(); }
+    if (m.type === "ready") { st.style.display = "none"; engineState = null; post({ type: "version", text: VERSION }); await init(); await pushEngine(); }
     else if (m.type === "refresh") { await pushSelection(); await pushMarkers(); }
     else if (m.type === "start") await start(m.settings);
     else if (m.type === "cancel") await cancel();

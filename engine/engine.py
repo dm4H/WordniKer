@@ -9,8 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SR = 16000
 CONTEXT = 10.0      # seconds of audio added around each clip, only to give Whisper context
-DEFAULTS = {"model": "medium", "device": "auto", "denoise": "light", "tolerance": 0.4,
-            "pad": 0.15, "language": None, "vad_threshold": 0.5}
+DEFAULTS = {"model": "medium", "denoise": "light", "tolerance": 0.4, "pad": 0.15, "language": None}
 
 
 def read(name):
@@ -81,6 +80,33 @@ def decode_interval(path, start, end):
     return audio[skip:skip + int((end - begin) * SR)], begin
 
 
+def has_audio(path):
+    import av
+    with av.open(path, mode="r", metadata_errors="ignore") as box:
+        return bool(box.streams.audio)
+
+
+def check_files(by_file, warnings):
+    """Drop the files that cannot be transcribed. Returns the paths that have no audio."""
+    silent = []
+    for path in list(by_file):
+        name = by_file[path][0]["clip_name"]
+        try:
+            if os.path.isfile(path):
+                if has_audio(path):
+                    continue
+                silent.append(path)
+            elif os.path.isabs(path):
+                warnings.append(f"'{name}': file not found.")
+            else:  # generated items such as adjustment layers have no file
+                silent.append(path)
+        except Exception as error:  # damaged or unsupported file
+            print(path, error)
+            warnings.append(f"'{name}': the file could not be read.")
+        del by_file[path]
+    return silent
+
+
 def clean_audio(audio, level):
     if level == "off" or not len(audio):
         return audio
@@ -130,25 +156,30 @@ class Engine:
         by_file, warnings, found, rows, languages = {}, [], [], [], set()
         for seg in req["segments"]:
             by_file.setdefault(seg["media_path"], []).append(seg)
+        silent = check_files(by_file, warnings)
         plan = {p: merge_intervals([(s["source_start"], s["source_end"]) for s in segs]) for p, segs in by_file.items()}
         total = sum(b - a for spans in plan.values() for a, b in spans) or 1
         done, started = 0.0, time.time()
         add_nvidia_dll_paths()
         for path, spans in plan.items():
-            name = by_file[path][0].get("clip_name") or Path(path).name
-            if not os.path.exists(path):
-                warnings.append(f"'{name}': file not found.")
-                continue
-            key = "|".join(map(str, (path, os.path.getmtime(path), cfg["model"], cfg["denoise"], cfg["language"], cfg["vad_threshold"])))
+            name = by_file[path][0]["clip_name"]
+            key = "|".join(map(str, (path, os.path.getmtime(path), cfg["model"], cfg["denoise"], cfg["language"])))
             keys = [f"{key}|{a:.3f}|{b:.3f}" for a, b in spans]
             language = cfg["language"] or self.cache.get(key)
             if not language or any(k not in self.cache for k in keys):
                 parts = []
-                for a, b in spans:
-                    self.status(f"Reading audio of '{name}'...", done / total * 100)
-                    audio, begin = decode_interval(path, a, b)
-                    parts.append((clean_audio(audio, cfg["denoise"]), begin, b - a))
-                self.load(cfg["model"], self.device or cfg["device"])
+                try:
+                    for a, b in spans:
+                        self.status(f"Reading audio of '{name}'...", done / total * 100)
+                        audio, begin = decode_interval(path, a, b)
+                        parts.append((clean_audio(audio, cfg["denoise"]), begin, b - a))
+                except Exception as error:  # damaged part of a file: skip it, keep the others
+                    print(path, error)
+                    warnings.append(f"'{name}': the audio could not be read.")
+                    continue
+                self.load(cfg["model"], self.device or "auto")
+                if not any(len(audio) >= SR // 10 for audio, _, _ in parts):
+                    continue  # the clips lie beyond the end of the audio
                 if not language:  # one detection per source file, on speech from several clips
                     import numpy as np
                     sample = np.concatenate([p[0] for p in parts])[:SR * 600]
@@ -158,11 +189,13 @@ class Engine:
                 self.cache[key] = language
                 position = done
                 for k, (audio, begin, length) in zip(keys, parts):
+                    if len(audio) < SR // 10:
+                        self.cache[k] = []
                     if k not in self.cache:
                         heard = []
                         segments, _ = self.model.transcribe(
                             audio, language=language, beam_size=5, word_timestamps=True, vad_filter=True,
-                            vad_parameters={"threshold": cfg["vad_threshold"]}, condition_on_previous_text=False,
+                            vad_parameters={"threshold": 0.5}, condition_on_previous_text=False,
                             hallucination_silence_threshold=2.0)
                         for seg in segments:
                             heard += [(w.word.strip(), begin + w.start, begin + w.end) for w in seg.words or []]
@@ -175,18 +208,18 @@ class Engine:
             done += sum(b - a for a, b in spans)
             for seg in by_file[path]:
                 shift = seg["timeline_start"] - seg["source_start"]
-                clip = seg.get("clip_name") or name
+                clip = seg["clip_name"]
                 inside = bm.make_words([(w, a + shift, b + shift) for w, a, b in words
                                         if seg["source_start"] <= (a + b) / 2 < seg["source_end"]])
                 chosen = bm.find_matches(inside, entries, cfg["tolerance"])
-                found += bm.build_results(inside, chosen, cfg["pad"], 25.0)
+                found += bm.build_results(inside, chosen, cfg["pad"])
                 hits = {}
                 for i, size, entry, score in chosen:
                     need = bm.fuzzy_threshold(cfg["tolerance"] if entry.tolerance is None else entry.tolerance)
                     hits.update({k: f"{entry.text}\t{score:.0%}\t{need:.0%}" for k in range(i, i + size)})
                 rows += [(w.start, f"{stamp(w.start)}\t{clip}\t{w.raw}\t{hits.get(k, '')}") for k, w in enumerate(inside)]
         if not languages:
-            raise RuntimeError("No audio could be analyzed. " + " ".join(warnings))
+            raise RuntimeError(" ".join(warnings) or "None of the selected clips has audio to analyze.")
         matches = []
         for m in sorted(found, key=lambda m: m["start"]):
             if not (matches and m["start"] - matches[-1]["start"] < 0.4 and m["blacklist_entry"] == matches[-1]["blacklist_entry"]):
@@ -196,7 +229,7 @@ class Engine:
                 "TIMELINE TIME\tCLIP\tWORD\tBLACKLIST ENTRY\tSIMILARITY\tMINIMUM NEEDED"]
         (HERE / "logs" / "transcription_log.txt").write_text(
             "\n".join(head + [line for _, line in sorted(rows)]) + "\n", encoding="utf-8-sig")
-        return {"matches": matches, "warnings": warnings, "language": ", ".join(sorted(languages)).upper()}
+        return {"matches": matches, "warnings": warnings, "silent": silent, "language": ", ".join(sorted(languages)).upper()}
 
     def process(self, req):
         self.job = req["job_id"]
@@ -216,21 +249,19 @@ class Engine:
             write_json("result.json", {"job_id": self.job, "ok": False, "error": f"{type(e).__name__}: {e}"})
 
 
-# A tiny separate process writes the heartbeat, so it keeps beating while Python is busy loading.
-# It exits when the analysis ends (its stdin pipe closes) or when the window is closed.
-BEAT_CODE = """
-import os, sys, threading, time
-threading.Thread(target=lambda: (sys.stdin.buffer.read(), os._exit(0)), daemon=True).start()
-n = 0
-while True:
-    n += 1
-    try:
-        with open(sys.argv[1], "w") as f:
-            f.write(sys.argv[2] + ":" + str(n))
-    except OSError:
-        pass
-    time.sleep(1)
-"""
+def beat(path, job):
+    """Runs as a tiny separate process, so it keeps beating while Python is busy loading.
+    It exits when the analysis ends (its stdin pipe closes) or when the window is closed."""
+    threading.Thread(target=lambda: (sys.stdin.buffer.read(), os._exit(0)), daemon=True).start()
+    n = 0
+    while True:
+        n += 1
+        try:
+            with open(path, "w") as file:
+                file.write(f"{job}:{n}")
+        except OSError:
+            pass
+        time.sleep(1)
 
 
 def watch_cancel(job):
@@ -239,19 +270,7 @@ def watch_cancel(job):
     os._exit(0)  # Cancel button: stop at once, even in the middle of loading a model
 
 
-def remove_old_autostart():
-    """Version 2.0.0 started the engine with Windows: remove that entry."""
-    if sys.platform == "win32":
-        import winreg
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as key:
-                winreg.DeleteValue(key, "WordniKer")
-        except OSError:
-            pass
-
-
 def main():
-    remove_old_autostart()
     try:
         req = json.loads(read("request.json") or "null")
     except ValueError:
@@ -260,15 +279,18 @@ def main():
         return
     (HERE / "request.json").unlink(missing_ok=True)
     job = req["job_id"]
-    beat = subprocess.Popen([sys.executable, "-c", BEAT_CODE, str(HERE / "alive.txt"), job], stdin=subprocess.PIPE)
+    pulse = subprocess.Popen([sys.executable, __file__, "--beat", str(HERE / "alive.txt"), job], stdin=subprocess.PIPE)
     threading.Thread(target=watch_cancel, args=(job,), daemon=True).start()
     print("WordniKer is analyzing. This window closes by itself; closing it cancels the operation.", flush=True)
+    sys.dont_write_bytecode = True  # no __pycache__ left in the folder
     sys.path.insert(0, str(HERE))
     Engine().process(req)
-    beat.kill()
+    pulse.kill()
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--beat"]:
+        beat(*sys.argv[2:4])
     main()
     if sys.stdout:
         sys.stdout.flush()

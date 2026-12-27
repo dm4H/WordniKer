@@ -1,10 +1,6 @@
 """Fuzzy blacklist matching. One entry per line: "word", "two words", "porca *" (any word),
 "bocchin*" (exact prefix), "entry | 0.8" (own tolerance), "#" starts a comment."""
-import argparse
-import csv
-import json
 import re
-import sys
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,11 +57,14 @@ def load_blacklist(path):
         tol = None
         if '|' in line:
             line, t = line.rsplit('|', 1)
-            tol = float(t.strip())
+            try:
+                tol = float(t.strip())
+            except ValueError:
+                pass  # not a number: the general tolerance applies
             line = line.strip()
         tokens = [norm_token(t) for t in line.split()]
         tokens = [t for t in tokens if t]
-        if tokens:
+        if any(t != '*' for t in tokens):  # a lone * would match every word
             entries.append(Entry(line, tokens, tol, any(('*' in t for t in tokens))))
     return entries
 
@@ -78,7 +77,7 @@ def tok_score(t, w):
         return 1.0 if w.startswith(t[:-1]) else 0.0
     return fuzz.ratio(t, w) / 100
 
-def find_matches(words, entries, tolerance, debug=False):
+def find_matches(words, entries, tolerance):
     window_cache = {}
 
     def windows(size):
@@ -89,7 +88,6 @@ def find_matches(words, entries, tolerance, debug=False):
     for entry in entries:
         tol = entry.tolerance if entry.tolerance is not None else tolerance
         thr = fuzzy_threshold(tol)
-        best_debug = []
         for size in entry.window_sizes():
             texts = windows(size)
             if not texts:
@@ -101,10 +99,6 @@ def find_matches(words, entries, tolerance, debug=False):
                 scores = process.cdist([entry.joined], texts, scorer=fuzz.ratio)[0] / 100
             for i in np.where(scores >= thr - EPS)[0]:
                 candidates.append((float(scores[i]), int(i), size, entry))
-            if debug:
-                pass
-        if debug:
-            pass
     candidates.sort(key=lambda c: (-c[0], abs(c[2] - len(c[3].tokens))))
     used = set()
     chosen = []
@@ -117,17 +111,11 @@ def find_matches(words, entries, tolerance, debug=False):
     chosen.sort(key=lambda c: c[0])
     return chosen
 
-def timecode(sec, fps):
-    total = int(round(sec * fps))
-    ff = total % int(round(fps))
-    s = total // int(round(fps))
-    return f'{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}:{ff:02d}'
-
-def build_results(words, chosen, pad, fps):
+def build_results(words, chosen, pad):
     results = []
     for i, size, entry, score in chosen:
         span = words[i:i + size]
         start = max(0.0, span[0].start - pad)
         end = span[-1].end + pad
-        results.append({'start': round(start, 3), 'end': round(end, 3), 'start_tc': timecode(start, fps), 'end_tc': timecode(end, fps), 'detected': ' '.join((w.raw for w in span)), 'blacklist_entry': entry.text, 'score': round(score, 3)})
+        results.append({'start': round(start, 3), 'end': round(end, 3), 'detected': ' '.join((w.raw for w in span)), 'blacklist_entry': entry.text, 'score': round(score, 3)})
     return results

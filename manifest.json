@@ -30,6 +30,7 @@
     }
   ],
   "requiredPermissions": {
+    "localFileSystem": "fullAccess",
     "webview": {
       "allow": "yes",
       "domains": [],
