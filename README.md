@@ -2,7 +2,7 @@
 
 WordniKer (or WdKr), a Premiere Pro plugin to automatically mark words in the timeline.
 
-<img width="1096" height="714" alt="Desktop Screenshot 2026 12 27 - 16 20 03 44" src="https://github.com/user-attachments/assets/e30ef3ff-e95e-45ad-ba12-33a956099d51" />
+<img width="634" height="473" alt="igm2" src="https://github.com/user-attachments/assets/cb31b599-4de5-4c07-8de2-90498dad487b" />
 
 ## Features
 
