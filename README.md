@@ -2,6 +2,8 @@
 
 WordniKer (or WdKr), a Premiere Pro plugin to automatically mark words in the timeline.
 
+<img width="1096" height="714" alt="Desktop Screenshot 2026 12 27 - 16 20 03 44" src="https://github.com/user-attachments/assets/e30ef3ff-e95e-45ad-ba12-33a956099d51" />
+
 ## Features
 
 - **Quick, reliable and local trancription**, using Whisper models directly on your pc.
@@ -26,6 +28,8 @@ WordniKer (or WdKr), a Premiere Pro plugin to automatically mark words in the ti
 5. The first time you start the plugin with a new model (WdKr>Settings>Model) the plugin will automatically download the required files.
 
 ## Usage
+
+<img width="1096" height="714" alt="Desktop Screenshot 2026 12 27 - 16 20 03 44" src="https://github.com/user-attachments/assets/f935f29d-5f17-4f00-baa5-590e7f46610e" />
 
 1. Select the clips on the timeline and press the **reload** button (it will memorize the current timeline).
 2. Edit the blacklist and press **Apply**.
